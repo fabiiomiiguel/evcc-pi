@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Opens the LXD container `dev` to the NucBox only: dev-proxy also on the container's LAN address
-# (local compose override, git-excluded), sshd key-only, and an nft table in the container that drops
-# 22/80/443 on eth0 from anyone but the NucBox. Tailnet clients arrive SNATed to the NucBox's address
-# (subnet router, NoSNAT false), so they pass; the rest of the LAN does not. Filtered in prerouting
-# before Docker's DNAT, which an input rule would never see. Safe to run again. No sudo: lxc exec.
+# Opens the LXD container `dev` to the NucBox and the Raspberry Pi (192.168.68.50) only: dev-proxy also
+# on the container's LAN address (local compose override, git-excluded), sshd key-only, and an nft table
+# in the container that drops 22/80/443 on eth0 from anyone else. Tailnet clients arrive SNATed to the
+# Pi's address (the subnet router, NoSNAT false), so they pass; the rest of the LAN does not. Filtered
+# in prerouting before Docker's DNAT, which an input rule would never see. Safe to run again. No sudo:
+# lxc exec.
 set -euo pipefail
 . "$(dirname "$0")/is-business-dir.sh"
 DEV_REPO=${DEV_REPO:-$PROJECTS_DIR/dogchef/dev}
@@ -20,7 +21,7 @@ delete table inet dev_lan
 table inet dev_lan {
   chain prerouting {
     type filter hook prerouting priority -150; policy accept;
-    iifname "eth0" tcp dport { 22, 80, 443 } ip saddr $BOX_IP counter accept
+    iifname "eth0" tcp dport { 22, 80, 443 } ip saddr { $BOX_IP, 192.168.68.50 } counter accept
     iifname "eth0" tcp dport { 22, 80, 443 } counter drop
   }
   # sshd itself listens everywhere: the Docker bridges and WARP must not reach it
@@ -37,7 +38,7 @@ sysctl -q -p /etc/sysctl.d/60-dev-lan.conf
 # own unit: the stock nftables.service flushes the whole ruleset (Docker's, WARP's) on stop
 cat >/etc/systemd/system/dev-lan-filter.service <<'EOF'
 [Unit]
-Description=Only the NucBox reaches 22/80/443 on eth0
+Description=Only the NucBox and the Raspberry Pi reach 22/80/443 on eth0
 DefaultDependencies=no
 Before=network-pre.target
 Wants=network-pre.target
