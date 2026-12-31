@@ -508,7 +508,7 @@ by hand when they change.
 The `dev` repo's compose binds `127.0.0.1:80/443`, which the box's Caddy already holds on every
 address, and the repo is shared, so it runs unchanged in an LXD system container `dev` with its own
 Docker and its own LAN address. Everything dogchef (repos of the `dogchef-be` org) goes through
-`devbox`; nothing of it runs on the host. The apps open inside the box and, through the NucBox only,
+`devbox`; nothing of it runs on the host. The apps open inside the box and, through the tailnet,
 from the Mac ([below](#dogchef-apps-and-db-from-the-mac)).
 
 ```bash
@@ -536,7 +536,8 @@ cd ~/projects/dogchef/dev && devbox make setup && devbox make start
   `usermod -m` then fails. Copy `~/.gitconfig`, the GitHub key and its `known_hosts` lines into the
   container's home; the mkcert CA comes from the Mac's `dev/.config/mkcert`.
 - `devbox` uses `lxc exec`, not ssh. The container's sshd (key-only) and dev-proxy's LAN ports exist
-  for the Mac and are reachable from the NucBox's address only (`dev-lan-access.sh`, below).
+  for the Mac and are reachable from the NucBox's and the Raspberry Pi's addresses only
+  (`dev-lan-access.sh`, below).
 - `devbox` (`box` reached by that name; `lxc exec … sudo -u fabio -H bash -l`, instance `DEVBOX_INSTANCE`, default `dev`) runs in the current directory as fabio with the
   `docker` group, and refuses a folder that is not dogchef (exit 2, "devbox runs dogchef folders only", `is-business-dir.sh`, the rule `claude-wrap` uses): every other project runs on the host; `lxc exec --user` alone gives gid 0 and no supplementary groups.
 - `br0` traffic does not go through ufw only because `br_netfilter` is not loaded
@@ -613,8 +614,9 @@ The two `lxdpersonal0` rules of the former `personal` container were removed on 
 
 The apps open by their own `https://<app>.test` names (they call each other by those names, e.g.
 `APP_URL=https://backend.test`), and the dev MySQL through an SSH tunnel. Not the same guard as
-Everon: the LAN is shut out except the NucBox itself, and the key covers only ssh and the DB. The web
-apps have no login in front of them; they rely on the Tailscale ACL below and on the apps' own login.
+Everon: the LAN is shut out except the NucBox and the Raspberry Pi, and the key covers only ssh and
+the DB. The web apps have no login in front of them; they rely on the Tailscale ACL below and on the
+apps' own login.
 
 ```bash
 ./dev-lan-access.sh     # on the box, no sudo (lxc exec): container firewall, sshd, dev-proxy on the LAN address
@@ -622,10 +624,11 @@ apps have no login in front of them; they rely on the Tailscale ACL below and on
 ```
 
 - **Path**: Mac → tailnet (split DNS `test` → the NucBox's Pi-hole, set in the Tailscale admin) →
-  the NucBox as subnet router, which SNATs tailnet clients to its own LAN address
+  the Raspberry Pi as subnet router, which SNATs tailnet clients to its own LAN address, 192.168.68.50
   (`tailscale debug prefs`: `"NoSNAT": false`) → the container's `eth0`.
 - **Firewall** (inside the container): table `inet dev_lan`, hook prerouting at priority -150, accepts
-  tcp 22/80/443 on `eth0` from the NucBox's address and drops them from anything else (IPv6 included).
+  tcp 22/80/443 on `eth0` from the NucBox's address and 192.168.68.50 (the Pi) and drops them from
+  anything else (IPv6 included).
   Prerouting, because Docker DNATs its published ports there and they never reach an input chain. Its
   own unit `dev-lan-filter.service` (enabled, before `network-pre.target`) loads
   `/etc/nftables-dev-lan.nft`; the stock `nftables.service` stays off because its stop flushes the
